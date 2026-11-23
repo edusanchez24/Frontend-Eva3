@@ -1,32 +1,71 @@
 # SNEAK//CTRL
 
-Cliente React + TypeScript para el catálogo, inventario, clientes y ventas de zapatillas.
+Cliente web React + TypeScript para el catálogo y control de ventas de zapatillas.
 
-## Desarrollo
+## Problema que resuelve
 
-```bash
-npm install
-npm run dev
-```
+SNEAK//CTRL centraliza el catálogo, el stock por talla, los clientes identificados
+por RUT y el registro de ventas. Permite consultar el catálogo sin iniciar sesión
+y protege las operaciones administrativas y el POS mediante JWT.
 
-La aplicación usa `https://backend-api-ivory-two.vercel.app` por defecto. Para apuntar a otra
-instancia de Django, crea un archivo `.env` a partir de `.env.example`:
+## URLs
 
-```bash
-VITE_API_URL=https://tu-api.example.com
-```
+- Aplicación desplegada: **https://frontend-eva3.vercel.app**
+- API REST desplegada: **https://backend-api-ivory-two.vercel.app/api/**
 
-El cliente HTTP central incluye autenticación JWT, renovación automática del access
-token y formato de errores de Django REST Framework.
+## Consumo de la API y flujo JWT
+
+El cliente usa `src/api/client.ts` para agregar `Authorization: Bearer <access_token>`
+a las solicitudes protegidas y renovar automáticamente el access token con el
+refresh token cuando una respuesta devuelve `401`.
+
+- `GET /api/productos/` y `GET /api/producto-tallas/`: catálogo público.
+- `POST /api/token/`: inicio de sesión con `username` y `password`.
+- `POST /api/token/refresh/`: renovación de la sesión.
+- `GET/POST/PATCH/DELETE /api/productos/` y `/api/producto-tallas/`: inventario protegido.
+- `GET/POST/PATCH/DELETE /api/clientes/`: gestión protegida de clientes.
+- `GET/POST/PATCH/DELETE /api/ventas/`: historial y registro protegido del POS.
+
+El POS envía el payload `{ "rut_cliente", "cliente", "items" }`, donde cada item
+contiene `producto`, `talla` y `cantidad`. Los totales y el descuento de stock
+se calculan y validan en el backend.
+
+## Ejecutar localmente
+
+1. Instala las dependencias:
+
+   ```bash
+   npm install
+   ```
+
+2. Crea `.env` desde el ejemplo:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   En Windows PowerShell puedes copiarlo manualmente. Para apuntar a otra
+   instancia, cambia la variable:
+
+   ```env
+   VITE_API_URL=https://backend-api-ivory-two.vercel.app
+   ```
+
+3. Inicia Vite:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Abre la dirección que muestra Vite, normalmente `http://localhost:5173`.
 
 ## Vercel
 
-Configura el **Root Directory** del proyecto de Vercel como `Frontend-Eva3` y
-define `VITE_API_URL` en las variables de entorno de producción apuntando a la
-URL pública de Django, por ejemplo `https://tu-api.vercel.app`. El archivo
-`vercel.json` mantiene el rewrite de Vite a `index.html`.
+Configura el Root Directory como `Frontend-Eva3` y define `VITE_API_URL` con la
+URL pública del backend. `vercel.json` conserva las rutas SPA mediante el rewrite
+hacia `index.html`.
 
 ## Comandos
 
-- `npm run build`: valida TypeScript y genera la versión de producción.
+- `npm run build`: compila TypeScript y genera `dist`.
 - `npm run lint`: ejecuta ESLint.
