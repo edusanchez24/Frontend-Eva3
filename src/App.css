@@ -142,16 +142,21 @@ button { cursor: pointer; }
 .cart-summary > div { display: flex; justify-content: space-between; margin-bottom: 16px; }
 .cart-summary label { display: block; color: #62625d; font-size: 12px; margin-bottom: 12px; }
 .cart-summary input { width: 100%; height: 44px; margin-top: 6px; border: 1px solid #c8c6bf; background: white; padding: 10px; }
+.buyer-checkout-info { display: grid; gap: 4px; margin-bottom: 14px; color: #62625d; font-size: 12px; }
+.buyer-checkout-info strong { color: var(--ink); }
+.checkout-login-hint { color: #62625d; font-size: 12px; }
 .empty-cart { margin: auto; text-align: center; color: #77776f; }
 .empty-cart h3 { color: var(--ink); }
 
 .modal-backdrop { display: grid; place-items: center; }
-.login-card { position: relative; width: min(420px, calc(100% - 32px)); background: var(--paper); color: var(--ink); padding: 40px; }
+.login-card { position: relative; width: min(480px, calc(100% - 32px)); max-height: calc(100vh - 32px); overflow: auto; background: var(--paper); color: var(--ink); padding: 40px; }
 .login-card .close-button { position: absolute; right: 12px; top: 12px; }
 .login-kicker { color: var(--orange); letter-spacing: .14em; font-size: 11px; }
 .login-card h2 { font-family: 'Bebas Neue', sans-serif; font-size: 48px; line-height: 1; margin: 8px 0 24px; font-weight: 400; }
 .login-card label, .data-form label, .size-form label { display: block; color: #65655f; font-size: 12px; margin-bottom: 14px; }
 .login-card input, .data-form input, .data-form textarea, .size-form input { width: 100%; min-height: 44px; margin-top: 6px; border: 1px solid #c8c6bf; background: white; color: var(--ink); padding: 10px; outline-color: var(--orange); }
+.auth-switch { margin: 18px 0 0; color: #65655f; font-size: 12px; text-align: center; }
+.auth-switch button { border: 0; background: transparent; color: var(--ink); font-weight: 700; text-decoration: underline; }
 .spinner { width: 22px; height: 22px; display: inline-block; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 .spinner.small { width: 16px; height: 16px; margin-right: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }

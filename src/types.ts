@@ -25,6 +25,18 @@ export type Cliente = {
   correo: string
 }
 
+export type Perfil = {
+  username: string
+  is_staff: boolean
+  rut: string | null
+  cliente: Cliente | null
+}
+
+export type RegistroComprador = Omit<Cliente, 'id'> & {
+  username: string
+  password: string
+}
+
 export type VentaDetalle = {
   id: number
   producto: number

@@ -4,9 +4,10 @@ Cliente web React + TypeScript para el catálogo y control de ventas de zapatill
 
 ## Problema que resuelve
 
-SNEAK//CTRL centraliza el catálogo, el stock por talla, los clientes identificados
-por RUT y el registro de ventas. Permite consultar el catálogo sin iniciar sesión
-y protege las operaciones administrativas y el POS mediante JWT.
+SNEAK//CTRL centraliza el catálogo, el stock por talla, las cuentas de compradores
+y el registro de ventas. Permite consultar el catálogo sin iniciar sesión, crear
+una cuenta comprador desde la web y protege las operaciones administrativas y
+las compras mediante JWT.
 
 ## URLs
 
@@ -20,11 +21,18 @@ a las solicitudes protegidas y renovar automáticamente el access token con el
 refresh token cuando una respuesta devuelve `401`.
 
 - `GET /api/productos/` y `GET /api/producto-tallas/`: catálogo público.
+- `POST /api/registro/`: crea una cuenta comprador y entrega tokens JWT.
+- `GET /api/perfil/`: devuelve el rol y los datos del cliente vinculado.
 - `POST /api/token/`: inicio de sesión con `username` y `password`.
 - `POST /api/token/refresh/`: renovación de la sesión.
-- `GET/POST/PATCH/DELETE /api/productos/` y `/api/producto-tallas/`: inventario protegido.
-- `GET/POST/PATCH/DELETE /api/clientes/`: gestión protegida de clientes.
-- `GET/POST/PATCH/DELETE /api/ventas/`: historial y registro protegido del POS.
+- `POST/PATCH/DELETE /api/productos/` y `/api/producto-tallas/`: inventario solo para administradores.
+- `GET/POST/PATCH/DELETE /api/clientes/`: gestion de clientes solo para administradores.
+- `GET/POST /api/ventas/`: el administrador ve ventas globales; el comprador solo sus ventas y puede registrar compras propias.
+- `PATCH/DELETE /api/ventas/` y `/api/venta-detalles/`: solo para administradores.
+
+El comprador ve el catalogo, el carrito y su historial de compras; los paneles de
+inventario, ventas globales, analitica y asistente IA solo aparecen para
+administradores. El perfil del comprador se autocompleta en el checkout.
 
 El POS envía el payload `{ "rut_cliente", "cliente", "items" }`, donde cada item
 contiene `producto`, `talla` y `cantidad`. Los totales y el descuento de stock

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, clearTokens, getAccessToken, setTokens } from './api/client'
 import AnalyticsDashboard from './components/AnalyticsDashboard'
-import type { Cliente, Producto, ProductoTalla, Venta } from './types'
+import type { Cliente, Perfil, Producto, ProductoTalla, RegistroComprador, Venta } from './types'
 import './App.css'
 
 type CartItem = {
@@ -44,8 +44,9 @@ function App() {
   const [cart, setCart] = useState<CartItem[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [view, setView] = useState<'catalogo' | 'admin' | 'analytics'>('catalogo')
+  const [view, setView] = useState<'catalogo' | 'admin' | 'analytics' | 'history'>('catalogo')
   const [adminTab, setAdminTab] = useState<'productos' | 'clientes' | 'ventas'>('productos')
   const [cartOpen, setCartOpen] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
@@ -53,9 +54,13 @@ function App() {
   const [error, setError] = useState('')
   const [rutCliente, setRutCliente] = useState('')
   const [login, setLogin] = useState({ username: '', password: '' })
-  const authenticated = Boolean(getAccessToken())
+  const [profile, setProfile] = useState<Perfil | null>(null)
+  const authenticated = Boolean(profile)
+  const isAdmin = Boolean(profile?.is_staff)
   const handleSessionExpired = useCallback(() => {
     clearTokens()
+    setProfile(null)
+    setRutCliente('')
     setView('catalogo')
     setToast({ message: 'La sesión expiró. Inicia sesión nuevamente.', type: 'error' })
   }, [])
@@ -69,6 +74,23 @@ function App() {
     const timeout = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timeout)
   }, [toast])
+
+  useEffect(() => {
+    if (!getAccessToken()) return
+    let active = true
+    apiRequest<Perfil>('/api/perfil/')
+      .then((data) => {
+        if (!active) return
+        setProfile(data)
+        setRutCliente(data.cliente?.rut ?? '')
+      })
+      .catch(() => {
+        if (!active) return
+        clearTokens()
+        notify('No se pudo validar la sesión. Inicia sesión nuevamente.', 'error')
+      })
+    return () => { active = false }
+  }, [])
 
   async function loadCatalog() {
     setLoading(true)
@@ -121,7 +143,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (view !== 'admin' || !authenticated) return
+    if (view !== 'admin' || !isAdmin) return
     let active = true
     Promise.all([
       apiRequest<Producto[]>('/api/productos/'),
@@ -138,7 +160,23 @@ function App() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [view, authenticated])
+  }, [view, isAdmin])
+
+  useEffect(() => {
+    if (view !== 'history' || !authenticated || isAdmin) return
+    let active = true
+    apiRequest<Venta[]>('/api/ventas/')
+      .then((data) => {
+        if (active) setVentas(data)
+      })
+      .catch((reason) => {
+        if (active) notify(reason instanceof Error ? reason.message : 'No se pudo cargar tu historial.', 'error')
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false)
+      })
+    return () => { active = false }
+  }, [view, authenticated, isAdmin])
 
   const visibles = useMemo(() => {
     const term = query.trim().toLowerCase()
@@ -188,12 +226,40 @@ function App() {
         body: JSON.stringify(login),
       })
       setTokens(result.access, result.refresh)
+      const userProfile = await apiRequest<Perfil>('/api/perfil/')
+      setProfile(userProfile)
+      setRutCliente(userProfile.cliente?.rut ?? '')
       setLoginOpen(false)
       setLogin({ username: '', password: '' })
-      setView('admin')
+      setView(userProfile.is_staff ? 'admin' : 'catalogo')
       notify('Sesión iniciada')
     } catch (reason) {
+      clearTokens()
+      setProfile(null)
       const message = reason instanceof Error ? reason.message : 'No se pudo iniciar sesión.'
+      setError(message)
+      notify(message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function registerBuyer(payload: RegistroComprador) {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await apiRequest<Perfil & { access: string; refresh: string }>('/api/registro/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      setTokens(result.access, result.refresh)
+      setProfile(result)
+      setRutCliente(result.cliente?.rut ?? '')
+      setLoginOpen(false)
+      setView('catalogo')
+      notify('Cuenta creada. Ya puedes comprar.')
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'No se pudo crear la cuenta.'
       setError(message)
       notify(message, 'error')
     } finally {
@@ -203,6 +269,8 @@ function App() {
 
   async function logout() {
     clearTokens()
+    setProfile(null)
+    setRutCliente('')
     setView('catalogo')
     notify('Sesión cerrada')
   }
@@ -213,19 +281,19 @@ function App() {
       setLoginOpen(true)
       return
     }
-    if (!/^\d{1,10}-[\dKk]$/.test(rutCliente.trim())) {
+    if (isAdmin && !/^\d{1,10}-[\dKk]$/.test(rutCliente.trim())) {
       notify('Ingresa un RUT válido: 12345678-9', 'error')
       return
     }
     if (cart.length === 0) return
     setBusy(true)
     try {
-      const rut = rutCliente.trim().toUpperCase()
-      const cliente = clientes.find((item) => item.rut.toUpperCase() === rut)
+      const rut = isAdmin ? rutCliente.trim().toUpperCase() : profile?.cliente?.rut
+      const cliente = isAdmin ? clientes.find((item) => item.rut.toUpperCase() === rut) : profile?.cliente
       await apiRequest('/api/ventas/', {
         method: 'POST',
         body: JSON.stringify({
-          rut_cliente: rut,
+          ...(rut ? { rut_cliente: rut } : {}),
           ...(cliente ? { cliente: cliente.id } : {}),
           items: cart.map((item) => ({
             producto: item.producto.id,
@@ -235,7 +303,7 @@ function App() {
         }),
       })
       setCart([])
-      setRutCliente('')
+      if (isAdmin) setRutCliente('')
       setCartOpen(false)
       notify('Venta registrada')
       await loadCatalog()
@@ -353,8 +421,9 @@ function App() {
         </button>
         <nav className="nav-links" aria-label="Navegación principal">
           <button className={view === 'catalogo' ? 'active' : ''} onClick={() => setView('catalogo')}>Catálogo</button>
-          {authenticated && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Control</button>}
-          {authenticated && <button className={view === 'analytics' ? 'active' : ''} onClick={() => setView('analytics')}>Analítica</button>}
+          {isAdmin && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Control</button>}
+          {isAdmin && <button className={view === 'analytics' ? 'active' : ''} onClick={() => setView('analytics')}>Analítica</button>}
+          {authenticated && !isAdmin && <button className={view === 'history' ? 'active' : ''} onClick={() => { if (view !== 'history') setHistoryLoading(true); setView('history') }}>Mis compras</button>}
         </nav>
         <div className="header-actions">
           {authenticated
@@ -404,8 +473,14 @@ function App() {
           </section>
         </main>
       ) : view === 'analytics' ? (
-        <AnalyticsDashboard onSessionExpired={handleSessionExpired} />
-      ) : (
+        isAdmin ? <AnalyticsDashboard onSessionExpired={handleSessionExpired} /> : null
+      ) : view === 'history' && authenticated && !isAdmin ? (
+        <main className="admin-shell">
+          <section className="admin-content">
+            {historyLoading ? <div className="admin-loading"><span className="spinner" /><p>Cargando tus compras...</p></div> : <SalesAdmin ventas={ventas} title="Mis compras" />}
+          </section>
+        </main>
+      ) : isAdmin ? (
         <main className="admin-shell">
           <aside className="admin-sidebar">
             <p>OPERACIONES</p>
@@ -421,10 +496,10 @@ function App() {
                 : <SalesAdmin ventas={ventas} />}
           </section>
         </main>
-      )}
+      ) : null}
 
-      {cartOpen && <CartDrawer cart={cart} total={cartTotal} rut={rutCliente} setRut={setRutCliente} onClose={() => setCartOpen(false)} onUpdate={updateQuantity} onCheckout={checkout} busy={busy} authenticated={authenticated} />}
-      {loginOpen && <LoginModal busy={busy} error={error} login={login} setLogin={setLogin} onClose={() => { setLoginOpen(false); setError('') }} onSubmit={signIn} />}
+      {cartOpen && <CartDrawer cart={cart} total={cartTotal} rut={rutCliente} setRut={setRutCliente} profile={profile} onClose={() => setCartOpen(false)} onUpdate={updateQuantity} onCheckout={checkout} busy={busy} authenticated={authenticated} />}
+      {loginOpen && <LoginModal busy={busy} error={error} login={login} setLogin={setLogin} onClose={() => { setLoginOpen(false); setError('') }} onSubmit={signIn} onRegister={registerBuyer} />}
     </div>
   )
 }
@@ -459,11 +534,12 @@ function ProductCard({ producto, index, onAdd }: { producto: Producto; index: nu
   )
 }
 
-function CartDrawer({ cart, total, rut, setRut, onClose, onUpdate, onCheckout, busy, authenticated }: {
+function CartDrawer({ cart, total, rut, setRut, profile, onClose, onUpdate, onCheckout, busy, authenticated }: {
   cart: CartItem[]
   total: number
   rut: string
   setRut: (value: string) => void
+  profile: Perfil | null
   onClose: () => void
   onUpdate: (key: string, delta: number) => void
   onCheckout: () => void
@@ -489,7 +565,9 @@ function CartDrawer({ cart, total, rut, setRut, onClose, onUpdate, onCheckout, b
             </div>
             <div className="cart-summary">
               <div><span>Total</span><strong>{formatPrice(total)}</strong></div>
-              {authenticated && <label>RUT del cliente<input value={rut} onChange={(event) => setRut(event.target.value)} placeholder="12345678-9" /></label>}
+              {authenticated && profile?.is_staff && <label>RUT del cliente<input value={rut} onChange={(event) => setRut(event.target.value)} placeholder="12345678-9" /></label>}
+              {authenticated && !profile?.is_staff && profile?.cliente && <div className="buyer-checkout-info"><strong>{profile.cliente.nombre}</strong><span>RUT {profile.cliente.rut}</span><span>{profile.cliente.correo}</span><span>{profile.cliente.telefono}</span><span>{profile.cliente.direccion}</span></div>}
+              {!authenticated && <p className="checkout-login-hint">Inicia sesión o crea una cuenta de comprador para finalizar tu compra.</p>}
               <button className="primary-button full" onClick={onCheckout} disabled={busy}>
                 {busy ? <><span className="spinner small" />Procesando</> : authenticated ? 'Confirmar venta →' : 'Iniciar sesión para comprar →'}
               </button>
@@ -501,23 +579,63 @@ function CartDrawer({ cart, total, rut, setRut, onClose, onUpdate, onCheckout, b
   )
 }
 
-function LoginModal({ busy, error, login, setLogin, onClose, onSubmit }: {
+function LoginModal({ busy, error, login, setLogin, onClose, onSubmit, onRegister }: {
   busy: boolean
   error: string
   login: { username: string; password: string }
   setLogin: (value: { username: string; password: string }) => void
   onClose: () => void
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
+  onRegister: (payload: RegistroComprador) => void
 }) {
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [registration, setRegistration] = useState<RegistroComprador>({
+    username: '',
+    password: '',
+    rut: '',
+    nombre: '',
+    correo: '',
+    telefono: '',
+    direccion: '',
+  })
+
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="login-card" onSubmit={onSubmit} aria-label="Iniciar sesión">
+      <form
+        className="login-card"
+        onSubmit={(event) => {
+          if (mode === 'login') {
+            onSubmit(event)
+            return
+          }
+          event.preventDefault()
+          onRegister(registration)
+        }}
+        aria-label={mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta de comprador'}
+      >
         <button type="button" className="close-button" onClick={onClose} aria-label="Cerrar"><Icon name="close" /></button>
-        <p className="login-kicker">SNEAK//CTRL</p><h2>Acceso control</h2>
+        <p className="login-kicker">SNEAK//CTRL</p><h2>{mode === 'login' ? 'Acceso control' : 'Crear cuenta'}</h2>
         {error && <div className="form-error" role="alert">{error}</div>}
-        <label htmlFor="username">Usuario<input id="username" autoComplete="username" required value={login.username} onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
-        <label htmlFor="password">Contraseña<input id="password" type="password" autoComplete="current-password" required value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} /></label>
-        <button className="primary-button full" disabled={busy}>{busy ? <><span className="spinner small" />Ingresando</> : 'Iniciar sesión'}</button>
+        {mode === 'login' ? (
+          <>
+            <label htmlFor="username">Usuario<input id="username" autoComplete="username" required value={login.username} onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
+            <label htmlFor="password">Contraseña<input id="password" type="password" autoComplete="current-password" required value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} /></label>
+            <button className="primary-button full" disabled={busy}>{busy ? <><span className="spinner small" />Ingresando</> : 'Iniciar sesión'}</button>
+            <p className="auth-switch">¿Aún no tienes cuenta? <button type="button" onClick={() => setMode('register')}>Crear cuenta de comprador</button></p>
+          </>
+        ) : (
+          <>
+            <label htmlFor="register-name">Nombre completo<input id="register-name" autoComplete="name" required maxLength={128} value={registration.nombre} onChange={(event) => setRegistration({ ...registration, nombre: event.target.value })} /></label>
+            <label htmlFor="register-rut">RUT<input id="register-rut" required pattern="[0-9]{1,10}-[0-9Kk]" placeholder="12345678-9" value={registration.rut} onChange={(event) => setRegistration({ ...registration, rut: event.target.value })} /></label>
+            <label htmlFor="register-email">Correo<input id="register-email" type="email" autoComplete="email" required value={registration.correo} onChange={(event) => setRegistration({ ...registration, correo: event.target.value })} /></label>
+            <label htmlFor="register-phone">Teléfono<input id="register-phone" type="tel" autoComplete="tel" required maxLength={30} value={registration.telefono} onChange={(event) => setRegistration({ ...registration, telefono: event.target.value })} /></label>
+            <label htmlFor="register-address">Dirección<input id="register-address" autoComplete="street-address" required maxLength={200} value={registration.direccion} onChange={(event) => setRegistration({ ...registration, direccion: event.target.value })} /></label>
+            <label htmlFor="register-username">Usuario<input id="register-username" autoComplete="username" required maxLength={150} value={registration.username} onChange={(event) => setRegistration({ ...registration, username: event.target.value })} /></label>
+            <label htmlFor="register-password">Contraseña<input id="register-password" type="password" autoComplete="new-password" required minLength={8} value={registration.password} onChange={(event) => setRegistration({ ...registration, password: event.target.value })} /></label>
+            <button className="primary-button full" disabled={busy}>{busy ? <><span className="spinner small" />Creando cuenta</> : 'Crear cuenta'}</button>
+            <p className="auth-switch">¿Ya tienes una cuenta? <button type="button" onClick={() => setMode('login')}>Iniciar sesión</button></p>
+          </>
+        )}
       </form>
     </div>
   )
@@ -551,8 +669,8 @@ function ClientsAdmin({ clientes, busy, onSave, onDelete }: { clientes: Cliente[
   return <div><div className="admin-heading"><div><p>DIRECTORIO</p><h2>Clientes</h2></div><button className="primary-button" onClick={openNew}>Nuevo cliente <Icon name="plus" size={16} /></button></div>{editing !== undefined && <form className="data-form" onSubmit={(event) => { event.preventDefault(); onSave(editing ? { ...form, id: editing.id } : form); setEditing(undefined) }}><h3>{editing ? 'Editar cliente' : 'Nuevo cliente'}</h3><div className="form-grid"><label>RUT<input required pattern="[0-9]{1,10}-[0-9Kk]" value={form.rut} onChange={(event) => setForm({ ...form, rut: event.target.value })} /></label><label>Nombre<input required value={form.nombre} onChange={(event) => setForm({ ...form, nombre: event.target.value })} /></label><label>Teléfono<input value={form.telefono} onChange={(event) => setForm({ ...form, telefono: event.target.value })} /></label><label>Correo<input type="email" value={form.correo} onChange={(event) => setForm({ ...form, correo: event.target.value })} /></label></div><label>Dirección<input value={form.direccion} onChange={(event) => setForm({ ...form, direccion: event.target.value })} /></label><div className="form-actions"><button type="button" className="secondary-button" onClick={() => setEditing(undefined)}>Cancelar</button><button className="primary-button" disabled={busy}>Guardar</button></div></form>}<div className="table-wrap"><table><thead><tr><th>RUT</th><th>Nombre</th><th>Contacto</th><th>Dirección</th><th><span className="sr-only">Acciones</span></th></tr></thead><tbody>{clientes.map((cliente) => <tr key={cliente.id}><td><strong>{cliente.rut}</strong></td><td>{cliente.nombre}</td><td>{cliente.correo || cliente.telefono || '—'}</td><td>{cliente.direccion || '—'}</td><td><div className="row-actions"><button onClick={() => openEdit(cliente)}>Editar</button><button className="danger" onClick={() => onDelete(cliente.id)}>Eliminar</button></div></td></tr>)}</tbody></table></div></div>
 }
 
-function SalesAdmin({ ventas }: { ventas: Venta[] }) {
-  return <div><div className="admin-heading"><div><p>HISTORIAL</p><h2>Ventas</h2></div></div><div className="table-wrap"><table><thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th>RUT</th><th>Detalle</th><th>Total</th></tr></thead><tbody>{ventas.map((venta) => <tr key={venta.id}><td><strong>#{venta.id}</strong></td><td>{formatDate(venta.fecha)}</td><td>{venta.cliente_detalle?.nombre || 'Venta directa'}</td><td>{venta.rut_cliente}</td><td>{venta.detalles.reduce((sum, item) => sum + item.cantidad, 0)} ítem(s)</td><td><strong>{formatPrice(venta.total)}</strong></td></tr>)}</tbody></table></div></div>
+function SalesAdmin({ ventas, title = 'Ventas' }: { ventas: Venta[]; title?: string }) {
+  return <div><div className="admin-heading"><div><p>HISTORIAL</p><h2>{title}</h2></div></div>{ventas.length === 0 ? <div className="empty-state"><Icon name="receipt" size={38} /><h3>Aún no hay compras</h3></div> : <div className="table-wrap"><table><thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th>RUT</th><th>Detalle</th><th>Total</th></tr></thead><tbody>{ventas.map((venta) => <tr key={venta.id}><td><strong>#{venta.id}</strong></td><td>{formatDate(venta.fecha)}</td><td>{venta.cliente_detalle?.nombre || 'Venta directa'}</td><td>{venta.rut_cliente}</td><td>{venta.detalles.reduce((sum, item) => sum + item.cantidad, 0)} ítem(s)</td><td><strong>{formatPrice(venta.total)}</strong></td></tr>)}</tbody></table></div>}</div>
 }
 
 export default App
