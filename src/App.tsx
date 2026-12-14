@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, clearTokens, getAccessToken, setTokens } from './api/client'
+import AnalyticsDashboard from './components/AnalyticsDashboard'
 import type { Cliente, Producto, ProductoTalla, Venta } from './types'
 import './App.css'
 
@@ -44,7 +45,7 @@ function App() {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [view, setView] = useState<'catalogo' | 'admin'>('catalogo')
+  const [view, setView] = useState<'catalogo' | 'admin' | 'analytics'>('catalogo')
   const [adminTab, setAdminTab] = useState<'productos' | 'clientes' | 'ventas'>('productos')
   const [cartOpen, setCartOpen] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
@@ -53,6 +54,11 @@ function App() {
   const [rutCliente, setRutCliente] = useState('')
   const [login, setLogin] = useState({ username: '', password: '' })
   const authenticated = Boolean(getAccessToken())
+  const handleSessionExpired = useCallback(() => {
+    clearTokens()
+    setView('catalogo')
+    setToast({ message: 'La sesión expiró. Inicia sesión nuevamente.', type: 'error' })
+  }, [])
 
   function notify(message: string, type: 'ok' | 'error' = 'ok') {
     setToast({ message, type })
@@ -348,6 +354,7 @@ function App() {
         <nav className="nav-links" aria-label="Navegación principal">
           <button className={view === 'catalogo' ? 'active' : ''} onClick={() => setView('catalogo')}>Catálogo</button>
           {authenticated && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Control</button>}
+          {authenticated && <button className={view === 'analytics' ? 'active' : ''} onClick={() => setView('analytics')}>Analítica</button>}
         </nav>
         <div className="header-actions">
           {authenticated
@@ -396,6 +403,8 @@ function App() {
             )}
           </section>
         </main>
+      ) : view === 'analytics' ? (
+        <AnalyticsDashboard onSessionExpired={handleSessionExpired} />
       ) : (
         <main className="admin-shell">
           <aside className="admin-sidebar">

@@ -30,6 +30,15 @@ El POS envía el payload `{ "rut_cliente", "cliente", "items" }`, donde cada ite
 contiene `producto`, `talla` y `cantidad`. Los totales y el descuento de stock
 se calculan y validan en el backend.
 
+## Analítica e IA
+
+Con una sesión JWT iniciada, la navegación **Analítica** muestra un dashboard
+con gráficos interactivos de stock e ingresos consultados desde
+`GET /api/productos/` y `GET /api/ventas/`. La pestaña **Analista IA del
+negocio** envía preguntas a `POST /api/asistente-ia/` y muestra la respuesta,
+el modelo y los conteos devueltos por el backend. Chart.js se instala como
+dependencia npm; no se requiere una clave de IA en el frontend.
+
 ## Ejecutar localmente
 
 1. Instala las dependencias:
